@@ -1,0 +1,84 @@
+services:
+  mysql:
+    image: ${DOCKER_REGISTRY:-docker.io}/mysql:8.0
+    container_name: gov-hall-device-mysql
+    ports:
+      - "127.0.0.1:${MYSQL_PORT:-3535}:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-example_db}
+      MYSQL_USER: ${MYSQL_USER:-admin}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-password}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./backend/src/main/resources/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql
+      - ./backend/src/main/resources/02_data.sql:/docker-entrypoint-initdb.d/02_data.sql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - app-network
+
+  redis:
+    image: ${DOCKER_REGISTRY:-docker.io}/redis:7-alpine
+    container_name: gov-hall-device-redis
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6635}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - app-network
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      args:
+        - DOCKER_REGISTRY=${DOCKER_REGISTRY:-docker.io}
+    container_name: gov-hall-device-backend
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8335}:8130"
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-example_db}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+      - SPRING_DATASOURCE_USERNAME=${MYSQL_USER:-admin}
+      - SPRING_DATASOURCE_PASSWORD=${MYSQL_PASSWORD:-password}
+      - SPRING_REDIS_HOST=redis
+      - SPRING_REDIS_PORT=6379
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: on-failure
+    networks:
+      - app-network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        - DOCKER_REGISTRY=${DOCKER_REGISTRY:-docker.io}
+    container_name: gov-hall-device-frontend
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8235}:80"
+    depends_on:
+      - backend
+    restart: on-failure
+    networks:
+      - app-network
+
+volumes:
+  mysql-data:
+  redis-data:
+
+networks:
+  app-network:
+    driver: bridge
