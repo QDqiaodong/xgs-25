@@ -36,7 +36,28 @@
         <el-table-column prop="deviceName" label="设备名称" />
         <el-table-column prop="screenSpec" label="屏幕规格" />
         <el-table-column prop="hallName" label="所属大厅" />
-        <el-table-column prop="windowGroupName" label="窗口分组" />
+        <el-table-column prop="windowGroupName" label="窗口分组">
+          <template #default="{ row }">
+            <span>{{ row.windowGroupName || '未分配' }}</span>
+            <el-tooltip v-if="row.emergencyStatus" placement="top">
+              <template #content>
+                <span v-if="row.emergencyStatus === 'TAKEN_OVER'">
+                  应急接管中：事件 {{ row.emergencyEventNo }}（停办分组 {{ row.emergencyStopGroupName }}）
+                </span>
+                <span v-else-if="row.emergencyStatus === 'NOT_TAKEN_OVER'">
+                  事件 {{ row.emergencyEventNo }} 范围内设备，启用时离线未接管，待后续处置
+                </span>
+                <span v-else>
+                  事件 {{ row.emergencyEventNo }} 回切存在冲突，待确认「保留人工调整」
+                </span>
+              </template>
+              <el-tag :type="badgeType(row.emergencyStatus)"
+                      size="small" effect="dark" style="margin-left: 6px;">
+                {{ badgeText(row.emergencyStatus) }}
+              </el-tag>
+            </el-tooltip>
+          </template>
+        </el-table-column>
         <el-table-column prop="status" label="状态" width="80">
           <template #default="{ row }">
             <el-tag :type="row.status === 1 ? 'success' : 'danger'">
@@ -78,9 +99,12 @@
           <el-input v-model="form.hallName" />
         </el-form-item>
         <el-form-item label="窗口分组">
-          <el-select v-model="form.windowGroupId" placeholder="请选择窗口分组">
+          <el-select v-model="form.windowGroupId" placeholder="请选择窗口分组" :disabled="!!form.id">
             <el-option v-for="group in windowGroups" :key="group.id" :label="group.groupName" :value="group.id" />
           </el-select>
+          <div v-if="form.id" style="color: #e6a23c; font-size: 12px; line-height: 1.4;">
+            编辑设备不直接修改窗口分组，请使用“变更窗口”（会记录台账并与应急接管联动）
+          </div>
         </el-form-item>
         <el-form-item label="硬件规格">
           <el-input type="textarea" v-model="form.hardwareSpec" />
@@ -122,6 +146,13 @@
         <el-form-item label="设备信息">
           <el-tag type="info">{{ changeWindowForm.deviceCode }}</el-tag>
         </el-form-item>
+        <el-form-item v-if="changeWindowForm.emergencyStatus" label="应急状态">
+          <el-tag :type="changeWindowForm.emergencyStatus === 'TAKEN_OVER' ? 'danger' : 'warning'">
+            {{ changeWindowForm.emergencyStatus === 'TAKEN_OVER' ? '应急接管中'
+              : (changeWindowForm.emergencyStatus === 'NOT_TAKEN_OVER' ? '应急未接管' : '待回切确认') }}
+            （事件 {{ changeWindowForm.emergencyEventNo }}）
+          </el-tag>
+        </el-form-item>
         <el-form-item label="当前分组">
           <el-tag type="warning">{{ changeWindowForm.currentWindowGroup }}</el-tag>
         </el-form-item>
@@ -153,6 +184,17 @@ import { deviceApi, windowGroupApi, businessTagApi, windowChangeLogApi } from '.
 const devices = ref([])
 const windowGroups = ref([])
 const businessTags = ref([])
+
+const badgeType = (s) => ({
+  TAKEN_OVER: 'danger',
+  CONFLICT_PENDING: 'warning',
+  NOT_TAKEN_OVER: 'info'
+}[s] || 'info')
+const badgeText = (s) => ({
+  TAKEN_OVER: '应急接管中',
+  CONFLICT_PENDING: '待回切确认',
+  NOT_TAKEN_OVER: '应急未接管'
+}[s] || '应急')
 
 const showAddDialog = ref(false)
 const showBindTagDialog = ref(false)
@@ -190,7 +232,9 @@ const changeWindowForm = reactive({
   currentWindowGroup: '',
   newWindowGroupId: null,
   changeReason: '',
-  operator: ''
+  operator: '',
+  emergencyStatus: '',
+  emergencyEventNo: ''
 })
 
 const rules = {
@@ -303,22 +347,60 @@ const openChangeWindowDialog = (row) => {
   changeWindowForm.newWindowGroupId = row.windowGroupId
   changeWindowForm.changeReason = ''
   changeWindowForm.operator = ''
+  changeWindowForm.emergencyStatus = row.emergencyStatus || ''
+  changeWindowForm.emergencyEventNo = row.emergencyEventNo || ''
   showChangeWindowDialog.value = true
+}
+
+const doChange = async (force) => {
+  return windowChangeLogApi.change({
+    deviceId: changeWindowForm.deviceId,
+    newWindowGroupId: changeWindowForm.newWindowGroupId,
+    changeReason: changeWindowForm.changeReason,
+    operator: changeWindowForm.operator || 'admin',
+    force
+  })
 }
 
 const changeWindowGroup = async () => {
   try {
-    await windowChangeLogApi.change({
-      deviceId: changeWindowForm.deviceId,
-      newWindowGroupId: changeWindowForm.newWindowGroupId,
-      changeReason: changeWindowForm.changeReason,
-      operator: changeWindowForm.operator || 'admin'
-    })
+    const res = await doChange(false)
+    const body = res.data
+    if (body.code === 4091) {
+      // 设备处于应急接管中：不静默覆盖，需要工作人员显式确认
+      try {
+        await ElMessageBox.confirm(body.message, '应急接管期间人工调整', {
+          type: 'warning',
+          confirmButtonText: '确认人工调整（回切时列为冲突保留）',
+          cancelButtonText: '取消',
+          distinguishCancelAndClose: true
+        })
+      } catch (e) {
+        return
+      }
+      try {
+        const res2 = await doChange(true)
+        if (res2.data.code !== 200) {
+          ElMessage.error(res2.data.message || '变更失败')
+          return
+        }
+        ElMessage.warning('已按人工调整执行，该设备回切时将列为冲突项并保留现状')
+        showChangeWindowDialog.value = false
+        loadDevices()
+      } catch (e2) {
+        ElMessage.error(e2.response?.data?.message || '变更失败')
+      }
+      return
+    }
+    if (body.code !== 200) {
+      ElMessage.error(body.message || '变更失败')
+      return
+    }
     ElMessage.success('变更成功')
     showChangeWindowDialog.value = false
     loadDevices()
   } catch (error) {
-    ElMessage.error('变更失败')
+    ElMessage.error(error.response?.data?.message || '变更失败')
   }
 }
 

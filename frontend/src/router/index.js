@@ -24,6 +24,11 @@ const routes = [
     path: '/change-log',
     name: 'ChangeLog',
     component: () => import('../views/ChangeLogList.vue')
+  },
+  {
+    path: '/emergency-event',
+    name: 'EmergencyEvent',
+    component: () => import('../views/EmergencyEventList.vue')
   }
 ]
 

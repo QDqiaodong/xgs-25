@@ -40,3 +40,15 @@ export const windowChangeLogApi = {
   getList: (params) => request.get('/window-change-log/list', { params }),
   getByDevice: (deviceId) => request.get(`/window-change-log/byDevice/${deviceId}`)
 }
+
+export const emergencyEventApi = {
+  getList: (params) => request.get('/emergency-event/list', { params }),
+  getById: (id) => request.get(`/emergency-event/${id}`),
+  getDevices: (id) => request.get(`/emergency-event/${id}/devices`),
+  preview: (stopWindowGroupId) => request.get('/emergency-event/preview', { params: { stopWindowGroupId } }),
+  create: (data) => request.post('/emergency-event', data),
+  activate: (id, data) => request.post(`/emergency-event/${id}/activate`, data || {}),
+  rollback: (id, data) => request.post(`/emergency-event/${id}/rollback`, data || {}),
+  confirm: (id, data) => request.post(`/emergency-event/${id}/confirm`, data || {}),
+  delete: (id) => request.delete(`/emergency-event/${id}`)
+}

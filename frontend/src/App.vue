@@ -21,6 +21,10 @@
           <el-icon><Document /></el-icon>
           <span>变更台账</span>
         </el-menu-item>
+        <el-menu-item index="/emergency-event">
+          <el-icon><Warning /></el-icon>
+          <span>应急接管</span>
+        </el-menu-item>
       </el-menu>
     </el-aside>
     <el-container>
@@ -37,7 +41,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Monitor, Grid, PriceTag, Document } from '@element-plus/icons-vue'
+import { Monitor, Grid, PriceTag, Document, Warning } from '@element-plus/icons-vue'
 
 const route = useRoute()
 const router = useRouter()
