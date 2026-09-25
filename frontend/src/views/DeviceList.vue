@@ -36,7 +36,21 @@
         <el-table-column prop="deviceName" label="设备名称" />
         <el-table-column prop="screenSpec" label="屏幕规格" />
         <el-table-column prop="hallName" label="所属大厅" />
-        <el-table-column prop="windowGroupName" label="窗口分组" />
+        <el-table-column prop="windowGroupName" label="窗口分组" min-width="180">
+          <template #default="{ row }">
+            <span>{{ row.windowGroupName || '未分配' }}</span>
+            <el-tooltip
+              v-if="row.activeEmergencyEventId"
+              :content="`应急接管中：${row.activeEmergencyEventName || '事件#' + row.activeEmergencyEventId}（点击查看事件）`"
+              placement="top">
+              <el-tag
+                type="danger" size="small" effect="dark" style="margin-left: 6px; cursor: pointer"
+                @click="goEmergencyEvent(row)">
+                <el-icon style="vertical-align: -2px; margin-right: 2px"><WarningFilled /></el-icon>应急接管中
+              </el-tag>
+            </el-tooltip>
+          </template>
+        </el-table-column>
         <el-table-column prop="status" label="状态" width="80">
           <template #default="{ row }">
             <el-tag :type="row.status === 1 ? 'success' : 'danger'">
@@ -118,6 +132,11 @@
     </el-dialog>
 
     <el-dialog v-model="showChangeWindowDialog" title="变更窗口分组" width="500px">
+      <el-alert
+        v-if="changeWindowForm.activeEmergencyEventId"
+        type="warning" show-icon :closable="false" style="margin-bottom: 14px"
+        title="该设备正处于应急接管中"
+        :description="`人工变更分组后，设备将脱离应急事件「${changeWindowForm.activeEmergencyEventName || '事件#' + changeWindowForm.activeEmergencyEventId}」的回切范围，事件回切时会按冲突保留处理。`" />
       <el-form :model="changeWindowForm" label-width="100px">
         <el-form-item label="设备信息">
           <el-tag type="info">{{ changeWindowForm.deviceCode }}</el-tag>
@@ -147,9 +166,12 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { WarningFilled } from '@element-plus/icons-vue'
 import { deviceApi, windowGroupApi, businessTagApi, windowChangeLogApi } from '../api'
 
+const router = useRouter()
 const devices = ref([])
 const windowGroups = ref([])
 const businessTags = ref([])
@@ -190,7 +212,9 @@ const changeWindowForm = reactive({
   currentWindowGroup: '',
   newWindowGroupId: null,
   changeReason: '',
-  operator: ''
+  operator: '',
+  activeEmergencyEventId: null,
+  activeEmergencyEventName: ''
 })
 
 const rules = {
@@ -303,17 +327,27 @@ const openChangeWindowDialog = (row) => {
   changeWindowForm.newWindowGroupId = row.windowGroupId
   changeWindowForm.changeReason = ''
   changeWindowForm.operator = ''
+  changeWindowForm.activeEmergencyEventId = row.activeEmergencyEventId || null
+  changeWindowForm.activeEmergencyEventName = row.activeEmergencyEventName || ''
   showChangeWindowDialog.value = true
+}
+
+const goEmergencyEvent = (row) => {
+  router.push(`/emergency-event/${row.activeEmergencyEventId}`)
 }
 
 const changeWindowGroup = async () => {
   try {
-    await windowChangeLogApi.change({
+    const result = await windowChangeLogApi.change({
       deviceId: changeWindowForm.deviceId,
       newWindowGroupId: changeWindowForm.newWindowGroupId,
       changeReason: changeWindowForm.changeReason,
       operator: changeWindowForm.operator || 'admin'
     })
+    if (result.data.code !== 200) {
+      ElMessage.error(result.data.message || '变更失败')
+      return
+    }
     ElMessage.success('变更成功')
     showChangeWindowDialog.value = false
     loadDevices()

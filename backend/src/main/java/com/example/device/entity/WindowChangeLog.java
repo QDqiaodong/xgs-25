@@ -30,5 +30,9 @@ public class WindowChangeLog {
 
     private String operator;
 
+    private String changeType;
+
+    private Long emergencyEventId;
+
     private LocalDateTime createdAt;
 }

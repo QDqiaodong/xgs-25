@@ -30,12 +30,17 @@ public class Device {
 
     private Integer status;
 
+    private Long activeEmergencyEventId;
+
     private LocalDateTime createdAt;
 
     private LocalDateTime updatedAt;
 
     @TableField(exist = false)
     private String windowGroupName;
+
+    @TableField(exist = false)
+    private String activeEmergencyEventName;
 
     @TableField(exist = false)
     private List<BusinessTag> tags;
